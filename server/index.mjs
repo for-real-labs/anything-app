@@ -1,13 +1,22 @@
 import express from "express";
 import { createClient } from "@supabase/supabase-js";
-import { generateApp, allowedUser } from "./generator.mjs";
-const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, ANTHROPIC_API_KEY } =
+import { generateApp, allowedUser, MIN_PAID_CREDITS, PAID_CREDIT_LIMIT } from "./generator.mjs";
+import { createReviewStoreVerifier, purchaseDetails } from "./store.mjs";
+import { generateLegacyApp } from "./legacy-generator.mjs";
+const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, OPENAI_API_KEY } =
   process.env;
-if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !ANTHROPIC_API_KEY)
+const legacyKey = process.env.KEEP_LEGACY_GENERATION === "true" ? process.env.ANTHROPIC_API_KEY : null;
+if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !OPENAI_API_KEY)
   throw new Error("Missing backend configuration");
 const db = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
+const store = process.env.APP_STORE_PURCHASES === "true"
+  ? createReviewStoreVerifier({
+    sandboxOnly: process.env.APP_STORE_SANDBOX === "true",
+    acceptReviewSandbox: process.env.APP_STORE_REVIEW_SANDBOX === "true",
+  })
+  : null;
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "64kb" }));
@@ -31,6 +40,28 @@ app.get("/apps/:id", (req, res) =>
       '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Anything App</title><body style="font:20px system-ui;padding:40px;background:#F7F8FC"><h1>Your private app.</h1><p>Open Anything App and sign in to the account that owns this app. You’ll find it in your library.</p><a href="https://for-real-labs.github.io/anything-app/">About Anything App</a></body>'
     )
 );
+app.post("/apple/notifications", async (req, res) => {
+  if (!store) return res.sendStatus(404);
+  let details;
+  let isRefund;
+  let eventAt;
+  try {
+    const notification = await store.verifyAndDecodeNotification(req.body.signedPayload);
+    if (!["REFUND", "REFUND_REVERSED"].includes(notification.notificationType))
+      return res.sendStatus(204);
+    const transaction = await store.verifyAndDecodeTransaction(notification.data.signedTransactionInfo);
+    details = purchaseDetails(transaction);
+    isRefund = notification.notificationType === "REFUND";
+    eventAt = notification.signedDate;
+    if (!Number.isSafeInteger(eventAt) || eventAt <= 0) return res.sendStatus(400);
+  } catch {
+    return res.sendStatus(400);
+  }
+  const { error } = await db.rpc("apply_app_credit_purchase", {
+    ...details, is_refund: isRefund, event_at: eventAt,
+  });
+  res.sendStatus(error ? 503 : 204);
+});
 app.use(async (req, res, next) => {
   try {
     const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
@@ -72,14 +103,34 @@ app.get("/me", async (req, res) => {
     check(
       await db.rpc("fail_app_job", {
         jid: job.id,
-        reason: "Generation interrupted. Your credit was returned.",
+        reason: "Generation interrupted. Any reserved credits were returned.",
       })
     );
-  res.json(
-    stale.length
-      ? check(await db.rpc("ensure_app_account", { uid: req.user.id }))
-      : account
-  );
+  const current = stale.length
+    ? check(await db.rpc("ensure_app_account", { uid: req.user.id }))
+    : account;
+  res.json({ ...current, ai_provider: "openai", store_enabled: !!store, paid_credit_limit: PAID_CREDIT_LIMIT, min_paid_credits: MIN_PAID_CREDITS });
+});
+app.post("/credits/redeem", async (req, res) => {
+  if (!store) return res.sendStatus(404);
+  const account = check(await db.rpc("ensure_app_account", { uid: req.user.id }));
+  if (!account.adult_declared_at)
+    return res.status(403).json({ error: "Confirm you are 18 or older to use credits." });
+  let details;
+  try {
+    const transaction = await store.verifyAndDecodeTransaction(req.body.transaction);
+    details = purchaseDetails(transaction);
+    if (transaction.revocationDate || details.uid !== req.user.id)
+      return res.status(409).json({ error: "This purchase cannot be applied to this account." });
+  } catch {
+    return res.status(400).json({ error: "Apple could not verify this purchase. Try syncing again." });
+  }
+  const grant = details.store_environment === "Sandbox"
+    ? "apply_sandbox_app_credit_purchase" : "apply_app_credit_purchase";
+  const { error } = await db.rpc(grant, { ...details, is_refund: false });
+  if (error?.code === "P0001") return res.status(409).json({ error: error.message });
+  if (error) throw error;
+  res.json({ ok: true });
 });
 app.post("/account/age", async (req, res) => {
   if (req.body.adult !== true)
@@ -134,29 +185,11 @@ app.post("/reports", async (req, res) => {
 app.delete("/apps/:id", async (req, res) => {
   if (!uuid(req.params.id))
     return res.status(400).json({ error: "Invalid app." });
-  const pending = check(
-    await db
-      .from("app_jobs")
-      .select("id")
-      .eq("app_id", req.params.id)
-      .eq("user_id", req.user.id)
-      .eq("status", "pending")
-  );
-  if (pending.length)
-    return res
-      .status(409)
-      .json({
-        error: "Wait for the update to finish before deleting this app.",
-      });
-  const removed = check(
-    await db
-      .from("created_apps")
-      .delete()
-      .eq("id", req.params.id)
-      .eq("user_id", req.user.id)
-      .select("id")
-      .maybeSingle()
-  );
+  const { data: removed, error } = await db.rpc("delete_idle_app", {
+    uid: req.user.id, gid: req.params.id,
+  });
+  if (error?.code === "55006") return res.status(409).json({ error: error.message });
+  if (error) throw error;
   if (!removed) return res.status(404).json({ error: "App not found." });
   res.json({ ok: true });
 });
@@ -212,30 +245,52 @@ async function run(job) {
             .single()
         )
       : null;
+    if (job.generation_provider === "anthropic") {
+      if (!legacyKey) throw new Error("Legacy generation disabled");
+      const app = await generateLegacyApp(job.prompt, old?.html, {
+        key: legacyKey,
+        model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6",
+      });
+      check(await db.rpc("complete_app_job", {
+        jid: job.id, app_title: app.title, app_html: app.html,
+      }));
+      return;
+    }
     const app = await generateApp(job.prompt, old?.html, {
-      key: ANTHROPIC_API_KEY,
-      model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6",
+      key: OPENAI_API_KEY,
+      paidLimit: job.reserved_paid_credits,
     });
     check(
-      await db.rpc("complete_app_job", {
+      await db.rpc("complete_metered_app_job", {
         jid: job.id,
         app_title: app.title,
         app_html: app.html,
+        provider_cost: app.providerCostNanoUsd,
       })
     );
   } catch (e) {
     console.error("Generation failed", job.id, e.message);
     await db.rpc("fail_app_job", {
       jid: job.id,
-      reason: e.message?.startsWith("CONTENT_REFUSED:")
-        ? "This request can’t be created. Try a different idea. Your credit was returned."
-        : "Couldn’t finish this app. Your credit was returned.",
+      reason: e.message?.startsWith("CONTENT_REFUSED")
+        ? "This request can’t be created. Try a different idea. Any reserved credits were returned."
+        : e.message === "APP_TOO_LARGE"
+        ? "This app is too large to revise. Any reserved credits were returned."
+        : e.message === "CREDIT_LIMIT_TOO_LOW"
+        ? "This build needs a higher credit limit. Your credits were returned."
+        : "Couldn’t finish this app. Any reserved credits were returned.",
     });
   } finally {
     running.delete(job.id);
   }
 }
-app.post("/generateApp", async (req, res) => {
+app.post("/generateApp", (req, res) =>
+  legacyKey ? startGeneration(req, res, "anthropic")
+    : res.status(428).json({ error: "Update Anything App and allow OpenAI to create apps." })
+);
+app.post("/generateOpenAIApp", (req, res) => startGeneration(req, res, "openai"));
+
+async function startGeneration(req, res, provider) {
   const account = check(
     await db.rpc("ensure_app_account", { uid: req.user.id })
   );
@@ -243,7 +298,9 @@ app.post("/generateApp", async (req, res) => {
     return res
       .status(403)
       .json({ error: "Confirm you are 18 or older before creating apps." });
-  const { requestId, appId = null, prompt } = req.body;
+  const { requestId, appId = null, prompt, aiProvider, paidCreditLimit } = req.body;
+  if (provider === "openai" && aiProvider !== "openai")
+    return res.status(428).json({ error: "Update Anything App and allow OpenAI to create apps." });
   if (
     !uuid(requestId) ||
     (appId !== null && !uuid(appId)) ||
@@ -262,19 +319,26 @@ app.post("/generateApp", async (req, res) => {
     .maybeSingle();
   if (lookupError) throw lookupError;
   if (existing) {
+    if (existing.generation_provider !== provider)
+      return res.status(409).json({ error: "Start a new request for this AI provider." });
     if (existing.status === "pending") void run(existing);
     return res.status(202).json(existing);
   }
-  const { data: job, error } = await db.rpc("reserve_app_job", {
-    uid: req.user.id,
-    jid: requestId,
-    gid: appId,
-    instruction: prompt,
-  });
+  const reservation = { uid: req.user.id, jid: requestId, gid: appId, instruction: prompt };
+  const { data: job, error } = provider === "anthropic"
+    ? await db.rpc("reserve_app_job", reservation)
+    : await db.rpc("reserve_metered_app_job", {
+      ...reservation,
+      paid_limit: Number.isInteger(paidCreditLimit) &&
+        paidCreditLimit >= MIN_PAID_CREDITS && paidCreditLimit <= PAID_CREDIT_LIMIT
+        ? paidCreditLimit : 0,
+    });
   if (error) return res.status(409).json({ error: error.message });
+  if (job.generation_provider !== provider)
+    return res.status(409).json({ error: "Start a new request for this AI provider." });
   if (job.status === "pending") void run(job);
   res.status(202).json(job);
-});
+}
 app.get("/jobs", async (req, res) =>
   res.json(
     check(

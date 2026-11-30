@@ -33,6 +33,12 @@ export const auth = configured
       },
     })
   : null;
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export async function api<T>(
   path: string,
   body?: unknown,
@@ -53,9 +59,9 @@ export async function api<T>(
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(30000),
   });
-  const result = await response.json();
-  if (!response.ok)
-    throw new Error(result.error || "Couldn’t connect. Try again.");
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result)
+    throw new ApiError(result?.error || "Couldn’t connect. Try again.", response.status);
   return result as T;
 }
 export type CreatedApp = {
@@ -71,9 +77,15 @@ export type Job = {
   app_id: string | null;
   status: "pending" | "complete" | "failed";
   error: string | null;
+  spent_paid_credits?: number | null;
 };
 export type Account = {
   credits: number;
+  paid_credits?: number;
+  paid_credit_limit?: number;
+  min_paid_credits?: number;
+  store_enabled?: boolean;
+  ai_provider?: "openai";
   unlimited: boolean;
   adult_declared_at: string | null;
 };

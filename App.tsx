@@ -25,7 +25,8 @@ import {
 import { Lora_500Medium } from "@expo-google-fonts/lora";
 import * as Apple from "expo-apple-authentication";
 import { useStudio, Studio } from "./src/studio/useStudio";
-import { CreatedApp } from "./src/studio/client";
+import { Account, CreatedApp } from "./src/studio/client";
+import { useCreditStore } from "./src/studio/useCreditStore";
 import { starters, suggestions } from "./src/studio/starters";
 import { appDataKey } from "./src/studio/persistence";
 import { AppPlayer } from "./src/components/AppPlayer";
@@ -71,18 +72,26 @@ function AppTile({
     </Pressable>
   );
 }
+function creditBalance(account: Account | null) {
+  if (!account) return "Loading credits…";
+  if (account.unlimited) return "Unlimited credits";
+  const paid = Math.max(0, account.paid_credits ?? 0);
+  return `${account.credits} free builds · ${paid} paid credits`;
+}
 function Creator({
   studio,
   initialId,
   initialPrompt,
   onSaved,
   onOpen,
+  onBuyCredits,
 }: {
   studio: Studio;
   initialId: string | null;
   initialPrompt: string;
   onSaved: () => void;
   onOpen: (app: CreatedApp) => void;
+  onBuyCredits?: () => void;
 }) {
   const [id, setId] = useState(initialId),
     [prompt, setPrompt] = useState(initialPrompt),
@@ -145,7 +154,7 @@ function Creator({
         {!studio.session ? (
           <View style={s.signIn}>
             <Text style={s.note}>
-              Sign in to create and save. 10 free credits.
+              Sign in to create and save. 10 free builds.
             </Text>
             {appleAvailable ? (
               <Apple.AppleAuthenticationButton
@@ -175,11 +184,14 @@ function Creator({
               onPress={() => void studio.generate(prompt, id ?? undefined)}
             />
             <Text style={[s.note, { textAlign: "center" }]}>
-              {studio.account?.unlimited
-                ? "Unlimited credits"
-                : `${studio.account?.credits ?? "…"} credits`}{" "}
-              · 1 per creation or revision
+              {creditBalance(studio.account)}
+              {(studio.job?.spent_paid_credits ?? 0) > 0
+                ? ` · Last build: ${studio.job?.spent_paid_credits} credits`
+                : ""}
             </Text>
+            {onBuyCredits && studio.account?.credits === 0 && (
+              <Button quiet label="Buy credits" onPress={onBuyCredits} />
+            )}
           </>
         )}
         {generating && (
@@ -258,6 +270,9 @@ function Creator({
 }
 function Main() {
   const studio = useStudio();
+  const storeEnabled = !!studio.account?.store_enabled &&
+    !!studio.account.adult_declared_at && !studio.account.unlimited && Platform.OS === "ios";
+  const creditStore = useCreditStore(studio.session?.user.id, storeEnabled, studio.refresh);
   const [screen, setScreen] = useState<
       "home" | "create" | "player" | "settings" | "source"
     >("home"),
@@ -430,6 +445,7 @@ function Main() {
           initialId={selected?.id ?? null}
           initialPrompt={prompt}
           onOpen={open}
+          onBuyCredits={storeEnabled ? () => setScreen("settings") : undefined}
           onSaved={() => setScreen("home")}
         />
       )}
@@ -546,10 +562,22 @@ function Main() {
             {studio.session && (
               <>
                 <Text style={[s.note, { textAlign: "center" }]}>
-                  {studio.account?.unlimited
-                    ? "Unlimited credits"
-                    : `${studio.account?.credits ?? "…"} credits remaining`}
+                  {creditBalance(studio.account)}
                 </Text>
+                {storeEnabled && (
+                  <>
+                    {creditStore.products.map((pack) => (
+                      <Button
+                        key={pack.id}
+                        label={`Buy ${pack.label}`}
+                        disabled={creditStore.busy}
+                        onPress={() => void creditStore.buy(pack.id)}
+                      />
+                    ))}
+                    <Button quiet label="Sync purchases" onPress={() => void creditStore.sync()} />
+                    {!!creditStore.error && <Text accessibilityRole="alert" style={s.error}>{creditStore.error}</Text>}
+                  </>
+                )}
                 <Button
                   quiet
                   label="Withdraw AI permission"

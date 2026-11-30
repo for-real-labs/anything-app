@@ -86,9 +86,9 @@
         </p>
         <p>
           Three starter apps work without signing in. Creation uses Sign in with
-          Apple, includes 10 free credits, and is for adults 18 and older. Each
-          creation or revision uses one credit; failed generations return it. No
-          subscriptions, purchases, ads, or analytics.
+          Apple, includes 10 free builds, and is for adults 18 and older. Paid credits are
+          available through the App Store and are used for successful builds and revisions
+          after free builds run out. No subscriptions, ads, or analytics.
         </p>
         <p>
           Mini apps run inside Anything App. Native features such as camera,
@@ -129,14 +129,18 @@
           HTML/CSS/JavaScript, titles, revisions, generation status, declared
           adult status, and credits are stored in Supabase and processed by our
           Railway backend. Your source is private to your account.
+          Apple processes purchases. We keep the Apple transaction ID, product,
+          credit amount, and refund status to apply purchases and prevent duplicates.
+          We do not receive your payment card details.
         </li>
         <li>
           <strong>AI provider:</strong> With your permission, your prompt and
-          existing source for revisions are sent to Anthropic to generate your
-          app. This can include any personal information you put in them. Your
-          Apple credentials are never sent to Anthropic. Avoid including secrets
+          existing source for revisions are sent to OpenAI to generate your
+          app. Version 1.0 uses Anthropic with its own consent prompt.
+          This can include any personal information you put in them. Your
+          Apple credentials are never sent to OpenAI. Avoid including secrets
           or sensitive personal data. You may withdraw permission in Settings;
-          we will ask again before another generation. Anthropic processes API
+          we will ask again before another generation. OpenAI processes API
           data under its commercial terms and retention policies, including any
           applicable abuse-monitoring retention.
         </li>
@@ -182,7 +186,8 @@
       <p>
         Service providers: <a href="https://supabase.com/privacy">Supabase</a>,
         <a href="https://railway.com/legal/privacy">Railway</a>,
-        <a href="https://www.anthropic.com/legal/privacy">Anthropic</a>, and
+        <a href="https://openai.com/policies/privacy-policy/">OpenAI</a>,
+        <a href="https://www.anthropic.com/legal/privacy">Anthropic</a> for version 1.0, and
         Apple. These providers process data to deliver their services under
         their applicable privacy and security terms.
       </p>

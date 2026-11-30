@@ -4,7 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Session } from "@supabase/supabase-js";
 import * as Apple from "expo-apple-authentication";
 import * as Crypto from "expo-crypto";
-import { auth, api, CreatedApp, Job, Account } from "./client";
+import { auth, api, ApiError, CreatedApp, Job, Account } from "./client";
 export function useStudio() {
   const [session, setSession] = useState<Session | null>(null);
   const [apps, setApps] = useState<CreatedApp[]>([]);
@@ -109,7 +109,9 @@ export function useStudio() {
     // Persist the request ID before sending so a lost response can be retried without another charge.
     const requestKey = `anything.request.${uid}`;
     try {
-      if (!account?.adult_declared_at) {
+      if (account?.ai_provider !== "openai")
+        throw new Error("AI creation is temporarily unavailable. Try again later.");
+      if (!account.adult_declared_at) {
         const adult = await new Promise<boolean>((resolve) =>
           Alert.alert(
             "Create with AI · 18+",
@@ -128,12 +130,12 @@ export function useStudio() {
         if (!adult) return;
         await api("/account/age", { adult: true });
       }
-      const consentKey = `anything.ai-consent.${uid}`;
+      const consentKey = `anything.ai-consent.openai.${uid}`;
       if (!(await AsyncStorage.getItem(consentKey))) {
         const allowed = await new Promise<boolean>((resolve) =>
           Alert.alert(
-            "Share with Anthropic?",
-            "To build or revise your app, your prompt and existing app code are sent to Anthropic. This includes any personal information you put in them. Your prompts and apps are saved to your account in Supabase. Your Apple account credentials are never sent to Anthropic.",
+            "Share with OpenAI?",
+            "To build or revise your app, your prompt and existing app code are sent to OpenAI. This includes any personal information you put in them. Your prompts and apps are saved to your account in Supabase. Your Apple account credentials are never sent to OpenAI.",
             [
               {
                 text: "Cancel",
@@ -150,12 +152,33 @@ export function useStudio() {
       }
       const stored = await AsyncStorage.getItem(requestKey);
       const previous = stored ? JSON.parse(stored) : null;
-      const payload =
-        previous?.prompt === prompt && previous?.appId === (appId ?? null)
-          ? previous
-          : { requestId: Crypto.randomUUID(), prompt, appId: appId ?? null };
+      const retry = previous?.aiProvider === "openai" &&
+        previous.prompt === prompt && previous.appId === (appId ?? null);
+      let paidCreditLimit = 0;
+      if (!retry && account && !account.unlimited && account.credits === 0) {
+        paidCreditLimit = Math.min(account.paid_credit_limit ?? 0, account.paid_credits ?? 0);
+        if (paidCreditLimit < (account.min_paid_credits ?? 10))
+          throw new Error("Add credits in Settings to keep creating.");
+        const confirmed = await new Promise<boolean>((resolve) =>
+          Alert.alert(
+            "Use paid credits?",
+            `This request can use up to ${paidCreditLimit} credits. You’ll pay for the AI used when the app is ready.`,
+            [
+              { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+              { text: "Continue", onPress: () => resolve(true) },
+            ],
+            { cancelable: true, onDismiss: () => resolve(false) }
+          )
+        );
+        if (!confirmed) return;
+      }
+      if (user.current !== uid) return;
+      const payload = retry ? previous : {
+        requestId: Crypto.randomUUID(), prompt, appId: appId ?? null,
+        aiProvider: "openai", paidCreditLimit,
+      };
       await AsyncStorage.setItem(requestKey, JSON.stringify(payload));
-      const result = await api<Job>("/generateApp", payload);
+      const result = await api<Job>("/generateOpenAIApp", payload);
       if (user.current === uid) {
         setJob(result);
         setLastRequestedId(result.id);
@@ -163,6 +186,8 @@ export function useStudio() {
       await AsyncStorage.removeItem(requestKey);
       await refresh();
     } catch (e) {
+      if (e instanceof ApiError && [400, 403, 409, 428].includes(e.status))
+        await AsyncStorage.removeItem(requestKey).catch(() => {});
       if (user.current === uid) setError((e as Error).message);
     } finally {
       lock.current = false;
@@ -206,10 +231,10 @@ export function useStudio() {
     }
   }
   async function withdrawConsent() {
-    await AsyncStorage.removeItem(`anything.ai-consent.${user.current}`);
+    await AsyncStorage.removeItem(`anything.ai-consent.openai.${user.current}`);
     Alert.alert(
       "Permission withdrawn",
-      "We’ll ask again before sending another prompt to Anthropic."
+      "We’ll ask again before sending another prompt to OpenAI."
     );
   }
   async function signOut() {
@@ -224,7 +249,7 @@ export function useStudio() {
         (key) =>
           key === `anything.apps.${uid}` ||
           key === `anything.request.${uid}` ||
-          key === `anything.ai-consent.${uid}` ||
+          key === `anything.ai-consent.openai.${uid}` ||
           key.startsWith(`anything.data.${uid}.`)
       );
       await AsyncStorage.multiRemove(keys);
