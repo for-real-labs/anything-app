@@ -11,7 +11,7 @@ public final class AnythingCreditStoreModule: Module {
 
     OnStartObserving {
       self.updates = Task { [weak self] in
-        for await result in Transaction.updates {
+        for await result in StoreKit.Transaction.updates {
           guard !Task.isCancelled else { return }
           if let payload = Self.payload(for: result) {
             self?.sendEvent("purchaseUpdated", payload)
@@ -50,14 +50,14 @@ public final class AnythingCreditStoreModule: Module {
 
     AsyncFunction("unfinished") { () async -> [[String: String]] in
       var purchases: [[String: String]] = []
-      for await result in Transaction.unfinished {
+      for await result in StoreKit.Transaction.unfinished {
         if let payload = Self.payload(for: result) { purchases.append(payload) }
       }
       return purchases
     }
 
     AsyncFunction("finish") { (id: String) async -> Void in
-      for await result in Transaction.unfinished {
+      for await result in StoreKit.Transaction.unfinished {
         if case .verified(let transaction) = result, String(transaction.id) == id {
           await transaction.finish()
           return
@@ -66,7 +66,7 @@ public final class AnythingCreditStoreModule: Module {
     }
   }
 
-  private static func payload(for result: VerificationResult<Transaction>) -> [String: String]? {
+  private static func payload(for result: VerificationResult<StoreKit.Transaction>) -> [String: String]? {
     guard case .verified(let transaction) = result,
           transaction.productType == .consumable,
           transaction.revocationDate == nil,
