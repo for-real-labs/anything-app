@@ -13,6 +13,7 @@ declare
   buyer uuid := gen_random_uuid();
   other_buyer uuid := gen_random_uuid();
   free_job uuid := gen_random_uuid();
+  legacy_job uuid := gen_random_uuid();
   paid_job uuid := gen_random_uuid();
   revision_job uuid := gen_random_uuid();
   app uuid;
@@ -30,7 +31,10 @@ begin
     if sqlerrm <> 'Purchase unavailable' then raise; end if;
   end;
 
-  perform public.reserve_metered_app_job(buyer,free_job,null,'use free build first',0);
+  assert (public.reserve_app_job(other_buyer,legacy_job,null,'legacy app')).generation_provider='anthropic';
+  assert (public.reserve_metered_app_job(other_buyer,legacy_job,null,'retry different route',0)).generation_provider='anthropic';
+  perform public.fail_app_job(legacy_job,'cancel legacy test');
+  assert (public.reserve_metered_app_job(buyer,free_job,null,'use free build first',0)).generation_provider='openai';
   perform public.complete_metered_app_job(free_job,'Free','<html></html>',100000000);
   assert (public.ensure_app_account(buyer)).credits=9;
   assert (public.ensure_app_account(buyer)).paid_credits=200;
@@ -73,6 +77,15 @@ begin
     raise exception 'A refunded purchase was redeemed';
   exception when raise_exception then
     if sqlerrm <> 'Purchase unavailable' then raise; end if;
+  end;
+  perform public.apply_sandbox_app_credit_purchase('Sandbox','9',other_buyer,sku,200,false);
+  perform public.apply_sandbox_app_credit_purchase('Sandbox','9',other_buyer,sku,200,false);
+  assert (public.ensure_app_account(other_buyer)).paid_credits=200;
+  begin
+    perform public.apply_sandbox_app_credit_purchase('Sandbox','10',other_buyer,sku,200,false);
+    raise exception 'An extra sandbox purchase was redeemed';
+  exception when raise_exception then
+    if sqlerrm <> 'This pack was already tested on this account.' then raise; end if;
   end;
   assert not has_function_privilege('authenticated',
     'public.apply_app_credit_purchase(text,text,uuid,text,integer,boolean,bigint)','EXECUTE');

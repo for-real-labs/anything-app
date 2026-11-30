@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { Environment, SignedDataVerifier } from "@apple/app-store-server-library";
+import { Environment, SignedDataVerifier, VerificationStatus } from "@apple/app-store-server-library";
 
 const PACKS = new Map([
   ["com.forreallabs.anythingapp.credits.small", 200],
@@ -28,4 +28,28 @@ export function createStoreVerifier(sandbox) {
   const environment = sandbox ? Environment.SANDBOX : Environment.PRODUCTION;
   const root = readFileSync(new URL("./AppleRootCA-G3.cer", import.meta.url));
   return new SignedDataVerifier([root], true, environment, "com.forreallabs.anythingapp", 6829362322);
+}
+
+export function createReviewStoreVerifier({ sandboxOnly, acceptReviewSandbox }) {
+  const primary = createStoreVerifier(sandboxOnly);
+  if (sandboxOnly || !acceptReviewSandbox) return primary;
+  const sandbox = createStoreVerifier(true);
+  return {
+    async verifyAndDecodeTransaction(payload) {
+      return verifyForEitherEnvironment("verifyAndDecodeTransaction", payload);
+    },
+    async verifyAndDecodeNotification(payload) {
+      return verifyForEitherEnvironment("verifyAndDecodeNotification", payload);
+    },
+  };
+
+  async function verifyForEitherEnvironment(method, payload) {
+    try {
+      return await primary[method](payload);
+    } catch (error) {
+      if (![VerificationStatus.INVALID_ENVIRONMENT, VerificationStatus.INVALID_APP_IDENTIFIER]
+        .includes(error?.status)) throw error;
+      return sandbox[method](payload);
+    }
+  }
 }

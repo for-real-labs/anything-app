@@ -35,10 +35,10 @@ Apply `202611300001_paid_app_credits.sql` before deploying the updated backend.
 Set an Anything App–specific OpenAI project key in Railway as `OPENAI_API_KEY`.
 Generation uses Standard processing and medium reasoning. Version 1.1.0 requires
 fresh consent to send prompts and revision source to OpenAI. Older app versions
-need to update before they can generate once the backend switches providers.
-Deploy the API alongside the 1.1 release. The new app uses a separate OpenAI
-route, so a release-order mismatch or backend rollback cannot send an
-OpenAI-approved prompt to the legacy provider.
+need to update after the legacy generation route is retired. During App Review
+keep `KEEP_LEGACY_GENERATION=true` for version 1.0, then remove it once 1.1
+is publicly available. The two routes record the provider at reservation, so
+retries and older apps cannot send prompts to a provider the user did not approve.
 
 Existing starter builds and verified unlimited allowances are retained. Once
 starter builds run out, a paid build reserves up to 130 credits, spends two
@@ -56,5 +56,8 @@ territory before expanding availability.
 Configure the consumables in App Store Connect and set the App Store Server
 Notifications V2 URL to `/apple/notifications` on the API host. Enable
 `APP_STORE_PURCHASES=true` after setup. For sandbox purchase testing, set
-`APP_STORE_SANDBOX=true` on a separate backend and database. Verify checkout,
+`APP_STORE_SANDBOX=true` on a separate backend and database. During App Review,
+`APP_STORE_REVIEW_SANDBOX=true` also accepts Apple-signed sandbox receipts
+on the review build's backend, limited to one grant per pack per app account.
+Remove the review flag once the update is publicly available. Verify checkout,
 an interrupted purchase, refund, and retry on iPhone/iPad before release.

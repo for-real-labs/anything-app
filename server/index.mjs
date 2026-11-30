@@ -1,16 +1,21 @@
 import express from "express";
 import { createClient } from "@supabase/supabase-js";
 import { generateApp, allowedUser, MIN_PAID_CREDITS, PAID_CREDIT_LIMIT } from "./generator.mjs";
-import { createStoreVerifier, purchaseDetails } from "./store.mjs";
+import { createReviewStoreVerifier, purchaseDetails } from "./store.mjs";
+import { generateLegacyApp } from "./legacy-generator.mjs";
 const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, OPENAI_API_KEY } =
   process.env;
+const legacyKey = process.env.KEEP_LEGACY_GENERATION === "true" ? process.env.ANTHROPIC_API_KEY : null;
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !OPENAI_API_KEY)
   throw new Error("Missing backend configuration");
 const db = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 const store = process.env.APP_STORE_PURCHASES === "true"
-  ? createStoreVerifier(process.env.APP_STORE_SANDBOX === "true")
+  ? createReviewStoreVerifier({
+    sandboxOnly: process.env.APP_STORE_SANDBOX === "true",
+    acceptReviewSandbox: process.env.APP_STORE_REVIEW_SANDBOX === "true",
+  })
   : null;
 const app = express();
 app.disable("x-powered-by");
@@ -120,7 +125,11 @@ app.post("/credits/redeem", async (req, res) => {
   } catch {
     return res.status(400).json({ error: "Apple could not verify this purchase. Try syncing again." });
   }
-  check(await db.rpc("apply_app_credit_purchase", { ...details, is_refund: false }));
+  const grant = details.store_environment === "Sandbox"
+    ? "apply_sandbox_app_credit_purchase" : "apply_app_credit_purchase";
+  const { error } = await db.rpc(grant, { ...details, is_refund: false });
+  if (error?.code === "P0001") return res.status(409).json({ error: error.message });
+  if (error) throw error;
   res.json({ ok: true });
 });
 app.post("/account/age", async (req, res) => {
@@ -236,6 +245,17 @@ async function run(job) {
             .single()
         )
       : null;
+    if (job.generation_provider === "anthropic") {
+      if (!legacyKey) throw new Error("Legacy generation disabled");
+      const app = await generateLegacyApp(job.prompt, old?.html, {
+        key: legacyKey,
+        model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6",
+      });
+      check(await db.rpc("complete_app_job", {
+        jid: job.id, app_title: app.title, app_html: app.html,
+      }));
+      return;
+    }
     const app = await generateApp(job.prompt, old?.html, {
       key: OPENAI_API_KEY,
       paidLimit: job.reserved_paid_credits,
@@ -252,7 +272,7 @@ async function run(job) {
     console.error("Generation failed", job.id, e.message);
     await db.rpc("fail_app_job", {
       jid: job.id,
-      reason: e.message === "CONTENT_REFUSED"
+      reason: e.message?.startsWith("CONTENT_REFUSED")
         ? "This request can’t be created. Try a different idea. Any reserved credits were returned."
         : e.message === "APP_TOO_LARGE"
         ? "This app is too large to revise. Any reserved credits were returned."
@@ -264,10 +284,13 @@ async function run(job) {
     running.delete(job.id);
   }
 }
-app.post("/generateApp", (_req, res) =>
-  res.status(428).json({ error: "Update Anything App and allow OpenAI to create apps." })
+app.post("/generateApp", (req, res) =>
+  legacyKey ? startGeneration(req, res, "anthropic")
+    : res.status(428).json({ error: "Update Anything App and allow OpenAI to create apps." })
 );
-app.post("/generateOpenAIApp", async (req, res) => {
+app.post("/generateOpenAIApp", (req, res) => startGeneration(req, res, "openai"));
+
+async function startGeneration(req, res, provider) {
   const account = check(
     await db.rpc("ensure_app_account", { uid: req.user.id })
   );
@@ -276,7 +299,7 @@ app.post("/generateOpenAIApp", async (req, res) => {
       .status(403)
       .json({ error: "Confirm you are 18 or older before creating apps." });
   const { requestId, appId = null, prompt, aiProvider, paidCreditLimit } = req.body;
-  if (aiProvider !== "openai")
+  if (provider === "openai" && aiProvider !== "openai")
     return res.status(428).json({ error: "Update Anything App and allow OpenAI to create apps." });
   if (
     !uuid(requestId) ||
@@ -296,22 +319,26 @@ app.post("/generateOpenAIApp", async (req, res) => {
     .maybeSingle();
   if (lookupError) throw lookupError;
   if (existing) {
+    if (existing.generation_provider !== provider)
+      return res.status(409).json({ error: "Start a new request for this AI provider." });
     if (existing.status === "pending") void run(existing);
     return res.status(202).json(existing);
   }
-  const { data: job, error } = await db.rpc("reserve_metered_app_job", {
-    uid: req.user.id,
-    jid: requestId,
-    gid: appId,
-    instruction: prompt,
-    paid_limit: Number.isInteger(paidCreditLimit) &&
-      paidCreditLimit >= MIN_PAID_CREDITS && paidCreditLimit <= PAID_CREDIT_LIMIT
-      ? paidCreditLimit : 0,
-  });
+  const reservation = { uid: req.user.id, jid: requestId, gid: appId, instruction: prompt };
+  const { data: job, error } = provider === "anthropic"
+    ? await db.rpc("reserve_app_job", reservation)
+    : await db.rpc("reserve_metered_app_job", {
+      ...reservation,
+      paid_limit: Number.isInteger(paidCreditLimit) &&
+        paidCreditLimit >= MIN_PAID_CREDITS && paidCreditLimit <= PAID_CREDIT_LIMIT
+        ? paidCreditLimit : 0,
+    });
   if (error) return res.status(409).json({ error: error.message });
+  if (job.generation_provider !== provider)
+    return res.status(409).json({ error: "Start a new request for this AI provider." });
   if (job.status === "pending") void run(job);
   res.status(202).json(job);
-});
+}
 app.get("/jobs", async (req, res) =>
   res.json(
     check(

@@ -1,5 +1,7 @@
 alter table public.app_accounts add column paid_credits integer not null default 0;
 alter table public.app_jobs
+  add column generation_provider text not null default 'anthropic'
+    check (generation_provider in ('anthropic','openai')),
   add column reserved_paid_credits integer not null default 0,
   add column spent_paid_credits integer,
   add column provider_cost_nano_usd bigint;
@@ -26,11 +28,6 @@ declare account app_accounts; job app_jobs;
 begin
   perform ensure_app_account(uid);
   select * into account from app_accounts where user_id=uid for update;
-  -- Let the original admission logic handle validation, retry and starter credits.
-  if account.unlimited or account.credits>0 then
-    return reserve_app_job(uid,jid,gid,instruction);
-  end if;
-  if paid_limit is null or paid_limit<=0 then raise exception 'Confirm the credit limit before generating'; end if;
   for job in select * from app_jobs where user_id=uid and status='pending'
       and created_at < now()-interval '10 minutes' loop
     perform fail_app_job(job.id,'Generation interrupted. Your credits were returned.');
@@ -47,11 +44,17 @@ begin
     raise exception 'App not found';
   end if;
   select * into account from app_accounts where user_id=uid;
-  if account.credits>0 then return reserve_app_job(uid,jid,gid,instruction); end if;
+  -- The legacy RPC still owns starter-credit admission and validation.
+  if account.unlimited or account.credits>0 then
+    job:=reserve_app_job(uid,jid,gid,instruction);
+    update app_jobs set generation_provider='openai' where id=jid returning * into job;
+    return job;
+  end if;
+  if paid_limit is null or paid_limit<=0 then raise exception 'Confirm the credit limit before generating'; end if;
   if account.paid_credits<paid_limit then raise exception 'Add credits to continue'; end if;
   update app_accounts set paid_credits=paid_credits-paid_limit where user_id=uid;
-  insert into app_jobs(id,user_id,app_id,prompt,charged,reserved_paid_credits)
-    values(jid,uid,gid,instruction,false,paid_limit) returning * into job;
+  insert into app_jobs(id,user_id,app_id,prompt,charged,reserved_paid_credits,generation_provider)
+    values(jid,uid,gid,instruction,false,paid_limit,'openai') returning * into job;
   return job;
 end $$;
 
@@ -64,7 +67,7 @@ begin
   select user_id into uid from app_jobs where id=jid;
   perform 1 from app_accounts where user_id=uid for update;
   select * into job from app_jobs where id=jid for update;
-  if not found or job.status<>'pending' then return; end if;
+  if not found or job.status<>'pending' or job.generation_provider<>'openai' then return; end if;
   if provider_cost is null or provider_cost<=0 then raise exception 'Invalid generation cost'; end if;
   charged_credits:=case when job.reserved_paid_credits>0
     then ceil(provider_cost::numeric/5000000)::integer else 0 end;
@@ -139,3 +142,25 @@ begin
 end $$;
 revoke execute on function public.delete_idle_app(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.delete_idle_app(uuid,uuid) to service_role;
+
+-- Apple reviews the first consumables using sandbox-signed transactions. Limit
+-- credits funded by the service during review to one sandbox grant per pack.
+create function public.apply_sandbox_app_credit_purchase(
+  store_environment text, purchase_id text, uid uuid, sku text, amount integer, is_refund boolean
+) returns void
+language plpgsql security definer set search_path=public as $$
+begin
+  if store_environment is distinct from 'Sandbox' or is_refund is distinct from false then
+    raise exception 'Invalid sandbox credit purchase';
+  end if;
+  perform ensure_app_account(uid);
+  if exists(select 1 from app_credit_purchases
+      where environment='Sandbox' and user_id=uid and product_id=sku and transaction_id<>purchase_id) then
+    raise exception 'This pack was already tested on this account.';
+  end if;
+  perform apply_app_credit_purchase(store_environment,purchase_id,uid,sku,amount,false);
+end $$;
+revoke execute on function public.apply_sandbox_app_credit_purchase(text,text,uuid,text,integer,boolean)
+  from public,anon,authenticated;
+grant execute on function public.apply_sandbox_app_credit_purchase(text,text,uuid,text,integer,boolean)
+  to service_role;
