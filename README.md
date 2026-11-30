@@ -43,15 +43,16 @@ OpenAI-approved prompt to the legacy provider.
 Existing starter builds and verified unlimited allowances are retained. Once
 starter builds run out, a paid build reserves up to 130 credits, spends two
 credits per cent of provider cost (rounded up), and returns the rest. Failed
-jobs return the hold. A credit represents one cent of target net App Store
-proceeds. The proposed U.S. packs assume a 30% Apple commission and target a
-50% gross margin on metered model usage after commission, before other
-expenses. Verify net proceeds by territory before expanding availability.
+jobs return the hold. Each paid credit covers up to half a cent of provider
+cost. Pack sizes use the U.S. price after an assumed 30% Apple commission,
+less the target margin, divided by that cost per credit and rounded down.
+These margins apply to metered model usage before other expenses. Verify net
+proceeds by territory before expanding availability.
 
-| Consumable product ID | U.S. price | Credits |
-| --- | ---: | ---: |
-| `com.forreallabs.anythingapp.credits.small` | $4.99 | 349 |
-| `com.forreallabs.anythingapp.credits.large` | $9.99 | 699 |
+| Consumable product ID | U.S. price | Credits | Target margin |
+| --- | ---: | ---: | ---: |
+| `com.forreallabs.anythingapp.credits.small` | $2.99 | 209 | 50% |
+| `com.forreallabs.anythingapp.credits.large` | $9.99 | 979 | 30% |
 
 Configure the consumables in App Store Connect and set the App Store Server
 Notifications V2 URL to `/apple/notifications` on the API host. Enable

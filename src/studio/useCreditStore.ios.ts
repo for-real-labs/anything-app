@@ -3,8 +3,8 @@ import { NativeModule, requireOptionalNativeModule } from "expo";
 import { api } from "./client";
 
 const packs = new Map([
-  ["com.forreallabs.anythingapp.credits.small", 349],
-  ["com.forreallabs.anythingapp.credits.large", 699],
+  ["com.forreallabs.anythingapp.credits.small", 209],
+  ["com.forreallabs.anythingapp.credits.large", 979],
 ]);
 
 type Purchase = {
