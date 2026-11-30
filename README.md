@@ -61,3 +61,7 @@ Notifications V2 URL to `/apple/notifications` on the API host. Enable
 on the review build's backend, limited to one grant per pack per app account.
 Remove the review flag once the update is publicly available. Verify checkout,
 an interrupted purchase, refund, and retry on iPhone/iPad before release.
+
+### Credit purchase confirmation email
+
+Set `CREDIT_EMAIL_API_KEY` to a send-only Resend key and `CREDIT_EMAIL_FROM` to a verified sender registered for Apple Private Email Relay. The API sends one credit confirmation after a verified production purchase. With either setting unset, Apple handles the purchase receipt.

@@ -1,4 +1,5 @@
 import express from "express";
+import { startCreditConfirmationWorker } from "./credit-email.mjs";
 import { createClient } from "@supabase/supabase-js";
 import { generateApp, allowedUser, MIN_PAID_CREDITS, PAID_CREDIT_LIMIT } from "./generator.mjs";
 import { createReviewStoreVerifier, purchaseDetails } from "./store.mjs";
@@ -110,6 +111,29 @@ app.get("/me", async (req, res) => {
     ? check(await db.rpc("ensure_app_account", { uid: req.user.id }))
     : account;
   res.json({ ...current, ai_provider: "openai", store_enabled: !!store, paid_credit_limit: PAID_CREDIT_LIMIT, min_paid_credits: MIN_PAID_CREDITS });
+});
+app.get("/credits/activity", async (req, res) => {
+  const uid = req.user.id;
+  const [purchases, jobs] = await Promise.all([
+    db.from("app_credit_purchases").select("credits,refunded,created_at")
+      .eq("user_id", uid).order("created_at", { ascending: false }).limit(12),
+    db.from("app_jobs").select("spent_paid_credits,created_at")
+      .eq("user_id", uid).gt("spent_paid_credits", 0)
+      .order("created_at", { ascending: false }).limit(12),
+  ]);
+  if (purchases.error || jobs.error) return res.status(503).json({ error: "Couldn’t load credit activity." });
+  const entries = [
+    ...purchases.data.map((row) => ({
+      kind: row.refunded ? "refund" : "purchase",
+      label: row.refunded ? "Pack refunded" : "Credit pack",
+      credits: row.refunded ? -row.credits : row.credits, date: row.created_at,
+    })),
+    ...jobs.data.map((row) => ({
+      kind: "usage", label: "App generation", credits: -row.spent_paid_credits,
+      date: row.created_at,
+    })),
+  ].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 12);
+  res.json(entries.map((row, index) => ({ ...row, id: row.date + ":" + index })));
 });
 app.post("/credits/redeem", async (req, res) => {
   if (!store) return res.sendStatus(404);
@@ -374,5 +398,11 @@ app.use((err, req, res, _next) => {
   res
     .status(err.status === 413 ? 413 : 500)
     .json({ error: "Couldn’t complete the request. Please try again." });
+});
+startCreditConfirmationWorker(db, {
+  appName: "Anything App",
+  table: "app_credit_purchases",
+  key: process.env.CREDIT_EMAIL_API_KEY,
+  sender: process.env.CREDIT_EMAIL_FROM,
 });
 app.listen(process.env.PORT || 3000, "0.0.0.0");
