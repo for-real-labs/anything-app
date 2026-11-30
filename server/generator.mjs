@@ -26,7 +26,7 @@ export function usageCost(usage) {
   const input = usage?.input_tokens;
   const output = usage?.output_tokens;
   const cached = usage?.input_tokens_details?.cached_tokens ?? 0;
-  const written = usage?.input_tokens_details?.cache_creation_tokens ?? 0;
+  const written = usage?.input_tokens_details?.cache_write_tokens ?? 0;
   if (![input, output, cached, written].every((n) => Number.isSafeInteger(n) && n >= 0) ||
       input === 0 || output === 0 || cached + written > input ||
       input > MAX_INPUT_BYTES || output > MAX_OUTPUT_TOKENS)
@@ -63,6 +63,7 @@ export async function generateApp(prompt, previous, { key, paidLimit = 0, fetche
       max_output_tokens: outputLimit,
       reasoning: { effort: "medium" },
       service_tier: "default",
+      prompt_cache_options: { ttl: "30m" },
       store: false,
       text: { format: APP_FORMAT },
     }),

@@ -17,7 +17,7 @@ test("only verified Apple accounts can generate", () => {
 });
 
 const usage = { input_tokens: 1000, output_tokens: 1000,
-  input_tokens_details: { cached_tokens: 500, cache_creation_tokens: 100 } };
+  input_tokens_details: { cached_tokens: 500, cache_write_tokens: 100 } };
 const response = (app, status = "completed") => ({
   ok: true,
   json: async () => ({
@@ -39,6 +39,7 @@ test("revision sends source to Sol at standard speed with medium reasoning", asy
       assert.equal(payload.service_tier, "default");
       assert.equal(payload.reasoning.effort, "medium");
       assert.equal(payload.store, false);
+      assert.deepEqual(payload.prompt_cache_options, { ttl: "30m" });
       assert.match(payload.input, /old source/);
       assert.match(payload.input, /Make it 3D/);
       return response({ title: "Moon", html, refusal: null });
@@ -62,7 +63,7 @@ test("metering validates usage and keeps the worst-case cost inside the hold", (
   assert.throws(() => usageCost(undefined), /Invalid OpenAI usage/);
   assert.equal(usageCost({
     input_tokens: 160000, output_tokens: 24000,
-    input_tokens_details: { cache_creation_tokens: 160000 },
+    input_tokens_details: { cache_write_tokens: 160000 },
   }).providerCostNanoUsd, 640000000);
 });
 
