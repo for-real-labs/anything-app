@@ -3,8 +3,8 @@ import { NativeModule, requireOptionalNativeModule } from "expo";
 import { api } from "./client";
 
 const packs = new Map([
-  ["com.forreallabs.anythingapp.credits.small", 209],
-  ["com.forreallabs.anythingapp.credits.large", 979],
+  ["com.forreallabs.anythingapp.credits.small", 200],
+  ["com.forreallabs.anythingapp.credits.large", 1000],
 ]);
 
 type Purchase = {
@@ -79,7 +79,7 @@ export function useCreditStore(
     void sync();
     void store.products([...packs.keys()]).then((items) => {
       if (active) setProducts(items.filter((item) => packs.has(item.id)).map((item) => ({
-        id: item.id, label: `${packs.get(item.id)} credits · ${item.displayPrice}`,
+        id: item.id, label: `${packs.get(item.id)?.toLocaleString()} credits · ${item.displayPrice}`,
       })));
     }).catch(() => {
       if (active) setError("Credit packs are temporarily unavailable.");

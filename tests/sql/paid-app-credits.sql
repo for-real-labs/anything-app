@@ -20,11 +20,11 @@ declare
 begin
   insert into auth.users(id,email,email_confirmed_at)
     values (buyer,'buyer@example.com',now()),(other_buyer,'other@example.com',now());
-  perform public.apply_app_credit_purchase('Production','123',buyer,sku,209,false);
-  perform public.apply_app_credit_purchase('Production','123',buyer,sku,209,false);
-  assert (public.ensure_app_account(buyer)).paid_credits=209;
+  perform public.apply_app_credit_purchase('Production','123',buyer,sku,200,false);
+  perform public.apply_app_credit_purchase('Production','123',buyer,sku,200,false);
+  assert (public.ensure_app_account(buyer)).paid_credits=200;
   begin
-    perform public.apply_app_credit_purchase('Production','123',other_buyer,sku,209,false);
+    perform public.apply_app_credit_purchase('Production','123',other_buyer,sku,200,false);
     raise exception 'Replay succeeded on another account';
   exception when raise_exception then
     if sqlerrm <> 'Purchase unavailable' then raise; end if;
@@ -33,7 +33,7 @@ begin
   perform public.reserve_metered_app_job(buyer,free_job,null,'use free build first',0);
   perform public.complete_metered_app_job(free_job,'Free','<html></html>',100000000);
   assert (public.ensure_app_account(buyer)).credits=9;
-  assert (public.ensure_app_account(buyer)).paid_credits=209;
+  assert (public.ensure_app_account(buyer)).paid_credits=200;
   update public.app_accounts set credits=0 where user_id=buyer;
   begin
     perform public.reserve_metered_app_job(buyer,paid_job,null,'not confirmed',0);
@@ -44,12 +44,12 @@ begin
 
   perform public.reserve_metered_app_job(buyer,paid_job,null,'paid build',130);
   perform public.reserve_metered_app_job(buyer,paid_job,null,'paid build retry',130);
-  assert (public.ensure_app_account(buyer)).paid_credits=79;
+  assert (public.ensure_app_account(buyer)).paid_credits=70;
   perform public.complete_metered_app_job(paid_job,'Paid','<html></html>',31000000);
   perform public.complete_metered_app_job(paid_job,'Paid retry','<html></html>',31000000);
   select app_id into app from public.app_jobs where id=paid_job;
   assert (select title from public.created_apps where id=app)='Paid';
-  assert (public.ensure_app_account(buyer)).paid_credits=202, 'Expected a seven-credit charge';
+  assert (public.ensure_app_account(buyer)).paid_credits=193, 'Expected a seven-credit charge';
 
   perform public.reserve_metered_app_job(buyer,revision_job,app,'paid revision',130);
   begin
@@ -59,17 +59,17 @@ begin
   end;
   perform public.fail_app_job(revision_job,'test');
   perform public.fail_app_job(revision_job,'test again');
-  assert (public.ensure_app_account(buyer)).paid_credits=202;
-  perform public.apply_app_credit_purchase('Production','123',buyer,sku,209,true,1000);
-  perform public.apply_app_credit_purchase('Production','123',buyer,sku,209,true,1000);
+  assert (public.ensure_app_account(buyer)).paid_credits=193;
+  perform public.apply_app_credit_purchase('Production','123',buyer,sku,200,true,1000);
+  perform public.apply_app_credit_purchase('Production','123',buyer,sku,200,true,1000);
   assert (public.ensure_app_account(buyer)).paid_credits=-7;
-  perform public.apply_app_credit_purchase('Production','123',buyer,sku,209,false,2000);
-  perform public.apply_app_credit_purchase('Production','123',buyer,sku,209,false,2000);
-  perform public.apply_app_credit_purchase('Production','123',buyer,sku,209,true,1000);
-  assert (public.ensure_app_account(buyer)).paid_credits=202;
-  perform public.apply_app_credit_purchase('Production','124',buyer,sku,209,true,1000);
+  perform public.apply_app_credit_purchase('Production','123',buyer,sku,200,false,2000);
+  perform public.apply_app_credit_purchase('Production','123',buyer,sku,200,false,2000);
+  perform public.apply_app_credit_purchase('Production','123',buyer,sku,200,true,1000);
+  assert (public.ensure_app_account(buyer)).paid_credits=193;
+  perform public.apply_app_credit_purchase('Production','124',buyer,sku,200,true,1000);
   begin
-    perform public.apply_app_credit_purchase('Production','124',buyer,sku,209,false);
+    perform public.apply_app_credit_purchase('Production','124',buyer,sku,200,false);
     raise exception 'A refunded purchase was redeemed';
   exception when raise_exception then
     if sqlerrm <> 'Purchase unavailable' then raise; end if;

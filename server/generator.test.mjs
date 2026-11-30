@@ -74,11 +74,11 @@ test("the signed Apple product determines the credit grant", () => {
     appAccountToken: "00000000-0000-4000-8000-000000000001",
     environment: "Production",
   };
-  assert.equal(purchaseDetails(transaction).amount, 209);
+  assert.equal(purchaseDetails(transaction).amount, 200);
   assert.equal(purchaseDetails({
     ...transaction,
     productId: "com.forreallabs.anythingapp.credits.large",
-  }).amount, 979);
+  }).amount, 1000);
   assert.throws(() => purchaseDetails({ ...transaction, quantity: 2 }));
   assert.throws(() => purchaseDetails({ ...transaction, productId: "unknown" }));
   assert.throws(() => purchaseDetails({ ...transaction, appAccountToken: undefined }));

@@ -44,15 +44,14 @@ Existing starter builds and verified unlimited allowances are retained. Once
 starter builds run out, a paid build reserves up to 130 credits, spends two
 credits per cent of provider cost (rounded up), and returns the rest. Failed
 jobs return the hold. Each paid credit covers up to half a cent of provider
-cost. Pack sizes use the U.S. price after an assumed 30% Apple commission,
-less the target margin, divided by that cost per credit and rounded down.
-These margins apply to metered model usage before other expenses. Verify net
-proceeds by territory before expanding availability.
+cost. The margins below assume a 30% Apple commission and full redemption.
+They cover model usage before other expenses. Verify net proceeds by
+territory before expanding availability.
 
-| Consumable product ID | U.S. price | Credits | Target margin |
+| Consumable product ID | U.S. price | Credits | Model-cost margin |
 | --- | ---: | ---: | ---: |
-| `com.forreallabs.anythingapp.credits.small` | $2.99 | 209 | 50% |
-| `com.forreallabs.anythingapp.credits.large` | $9.99 | 979 | 30% |
+| `com.forreallabs.anythingapp.credits.small` | $2.99 | 200 | 52.2% |
+| `com.forreallabs.anythingapp.credits.large` | $9.99 | 1,000 | 28.5% |
 
 Configure the consumables in App Store Connect and set the App Store Server
 Notifications V2 URL to `/apple/notifications` on the API host. Enable

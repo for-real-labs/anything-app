@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { Environment, SignedDataVerifier } from "@apple/app-store-server-library";
 
 const PACKS = new Map([
-  ["com.forreallabs.anythingapp.credits.small", 209],
-  ["com.forreallabs.anythingapp.credits.large", 979],
+  ["com.forreallabs.anythingapp.credits.small", 200],
+  ["com.forreallabs.anythingapp.credits.large", 1000],
 ]);
 
 export function purchaseDetails(transaction) {
