@@ -3,7 +3,7 @@
     "name": "Anything App",
     "slug": "anything-app",
     "owner": "jjohnson5253",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "scheme": "anythingapp",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
@@ -25,7 +25,8 @@
       "expo-asset",
       "expo-font",
       "expo-secure-store",
-      "expo-apple-authentication"
+      "expo-apple-authentication",
+      "expo-iap"
     ],
     "web": {
       "favicon": "./assets/icon.png"

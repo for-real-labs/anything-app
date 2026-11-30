@@ -1,6 +1,6 @@
 # Anything App
 
-Create, revise, use, and save private mini apps on iPhone and iPad. Built with Expo SDK 57, React Native, Sign in with Apple, Supabase, Railway, and a direct Anthropic Messages request returning HTML/CSS/JavaScript.
+Create, revise, use, and save private mini apps on iPhone and iPad. Built with Expo SDK 57, React Native, Sign in with Apple, Supabase, Railway, and OpenAI GPT-6.2 Sol via the Responses API returning HTML/CSS/JavaScript.
 
 ## Development
 
@@ -19,7 +19,7 @@ App source and prompts sync to each private Supabase account. Mini app data is s
 - [Expo](https://expo.dev/accounts/jjohnson5253/projects/anything-app)
 - Bundle ID: `com.forreallabs.anythingapp`
 
-Deploy with `npx @railway/cli up server --path-as-root --service app-api`. Secrets live only in Railway: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, `APPLE_ONLY=true`. Public client settings are in `src/studio/config.ts`. Apply schema with `supabase db push`. Never commit credentials or private allowance email addresses.
+Deploy with `npx @railway/cli up server --path-as-root --service app-api`. Secrets live only in Railway: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENAI_API_KEY`, `APPLE_ONLY=true`. Public client settings are in `src/studio/config.ts`. Apply schema with `supabase db push`. Never commit credentials or private allowance email addresses.
 
 The authenticated API exposes `/me`, `/apps`, `/generateApp`, `/jobs`, `/account/age`, `/reports`, and `/account`. Generation IDs are idempotent and jobs are claimed across workers; stale interrupted requests are refunded. App reports are private operator records; review unresolved `app_reports` promptly. There is no public sharing, social feed, or interaction between users. Library entries and universal links are private to their owner.
 
@@ -28,3 +28,33 @@ The authenticated API exposes `/me`, `/apps`, `/generateApp`, `/jobs`, `/account
 `npm run build:ios` and `npm run submit:ios`. Release evidence is in `app-store/`. Uploading is not App Review submission; verify Apple's actual review and TestFlight states.
 
 Artwork is original SVG rendered by `npm run assets`. App Store feature images combine a continuous vector wallpaper with genuine native screenshots using `scripts/render-store.py` (Python with Pillow).
+
+### Paid credit release
+
+Apply `202611300001_paid_app_credits.sql` before deploying the updated backend.
+Set an Anything App–specific OpenAI project key in Railway as `OPENAI_API_KEY`.
+Generation uses Standard processing and medium reasoning. Version 1.1.0 requires
+fresh consent to send prompts and revision source to OpenAI. Older app versions
+need to update before they can generate once the backend switches providers.
+Deploy the API alongside the 1.1 release. The new app uses a separate OpenAI
+route, so a release-order mismatch or backend rollback cannot send an
+OpenAI-approved prompt to the legacy provider.
+
+Existing starter builds and verified unlimited allowances are retained. Once
+starter builds run out, a paid build reserves up to 130 credits, spends two
+credits per cent of provider cost (rounded up), and returns the rest. Failed
+jobs return the hold. A credit represents one cent of target net App Store
+proceeds. The proposed U.S. packs assume a 30% Apple commission and target a
+50% gross margin on metered model usage after commission, before other
+expenses. Verify net proceeds by territory before expanding availability.
+
+| Consumable product ID | U.S. price | Credits |
+| --- | ---: | ---: |
+| `com.forreallabs.anythingapp.credits.small` | $4.99 | 349 |
+| `com.forreallabs.anythingapp.credits.large` | $9.99 | 699 |
+
+Configure the consumables in App Store Connect and set the App Store Server
+Notifications V2 URL to `/apple/notifications` on the API host. Enable
+`APP_STORE_PURCHASES=true` after setup. For sandbox purchase testing, set
+`APP_STORE_SANDBOX=true` on a separate backend and database. Verify checkout,
+an interrupted purchase, refund, and retry on iPhone/iPad before release.
